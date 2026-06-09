@@ -1,0 +1,2 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?php echo $__env->yieldContent('title','Legal2U'); ?></title><link rel="stylesheet" href="<?php echo e(asset('assets/legal2u.css')); ?>"></head><body><?php echo $__env->yieldContent('body'); ?></body></html>
+<?php /**PATH C:\xampp\htdocs\legal2u-system\resources\views/layouts/app.blade.php ENDPATH**/ ?>

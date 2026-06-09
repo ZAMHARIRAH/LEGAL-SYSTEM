@@ -1,0 +1,4 @@
+<?php $typeClass = match($matter->type){'contract_agreement'=>'badge-contract','advisory'=>'badge-advisory','dispute'=>'badge-dispute',default=>'badge-pending'}; ?>
+<span class="badge <?php echo e($typeClass); ?>"><?php echo e($matter->typeLabel()); ?></span>
+<span class="badge <?php echo e(str_contains($matter->status,'reject')||str_contains($matter->status,'terminated')?'badge-rejected':((in_array($matter->status, ['completed','advisory_completed','dispute_completed'], true)||str_contains($matter->status,'closed'))?'badge-approved':'badge-pending')); ?>"><?php echo e($matter->statusLabel()); ?></span>
+<?php /**PATH C:\xampp\htdocs\legal2u-system\resources\views/partials/status.blade.php ENDPATH**/ ?>
