@@ -2,8 +2,8 @@
 @section('body')
 <div class="public-auth-shell">
   <header class="landing-header auth-header">
-    <a class="landing-logo" href="{{ route('home') }}">
-      <span class="brand-mark">§</span>
+    <a class="landing-logo legal-logo-link" href="{{ route('home') }}">
+      <img src="{{ asset('assets/legal-department-logo.png') }}" alt="Legal Department" class="legal-logo-img auth-logo-img">
       <span><strong>Legal2U</strong><small>Legal Department System</small></span>
     </a>
     <div class="landing-clock">

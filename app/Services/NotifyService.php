@@ -6,6 +6,7 @@ use App\Models\LegalRequest;
 use App\Models\Notification;
 use App\Models\Obligation;
 use App\Models\User;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
@@ -21,7 +22,7 @@ class NotifyService
             'title' => $title,
             'message' => strip_tags($message),
         ]);
-        $this->email($matter, $user->email, $title, $message, $options);
+        $this->email($matter, $user->email, $title, $message, array_merge($options, ['audience' => 'client']));
     }
 
     public function notifyAdmins(?LegalRequest $matter, string $title, string $message, array $options = []): void
@@ -33,12 +34,12 @@ class NotifyService
                 'title' => $title,
                 'message' => strip_tags($message),
             ]);
-            $this->email($matter, $admin->email, $title, $message, $options);
+            $this->email($matter, $admin->email, $title, $message, array_merge($options, ['audience' => 'admin']));
         }
 
         $fallback = config('app.legal2u_admin_email') ?: env('LEGAL2U_ADMIN_EMAIL');
         if ($fallback && User::where('role', 'admin')->where('email', $fallback)->doesntExist()) {
-            $this->email($matter, $fallback, $title, $message, $options);
+            $this->email($matter, $fallback, $title, $message, array_merge($options, ['audience' => 'admin']));
         }
     }
 
@@ -203,27 +204,178 @@ class NotifyService
             'status' => 'logged',
         ]);
 
-        if (!filter_var($to, FILTER_VALIDATE_EMAIL) || !filter_var((string) env('LEGAL2U_EMAIL_ENABLED', false), FILTER_VALIDATE_BOOLEAN)) {
+        if (
+            !filter_var($to, FILTER_VALIDATE_EMAIL) ||
+            !filter_var((string) env('LEGAL2U_EMAIL_ENABLED', false), FILTER_VALIDATE_BOOLEAN) ||
+            $this->shouldSkipEmailRecipient($to)
+        ) {
             return;
         }
 
         try {
-            Mail::send([], [], function ($message) use ($to, $subject, $html, $options) {
-                $message->to($to)->subject($subject)->html($html);
+            $driver = strtolower((string) env('LEGAL2U_EMAIL_DRIVER', 'gmail_api'));
 
-                foreach (($options['attachments'] ?? []) as $path) {
-                    if (!$path || str_contains($path, '..')) continue;
-                    if (!Storage::disk('public')->exists($path)) continue;
-                    $message->attach(Storage::disk('public')->path($path), [
-                        'as' => basename($path),
-                    ]);
-                }
-            });
+            if ($driver === 'gmail_api') {
+                $this->sendViaGmailApi($to, $subject, $html, $options);
+            } else {
+                $this->sendViaSmtp($to, $subject, $html, $options);
+            }
+
             $log->update(['status' => 'sent']);
         } catch (\Throwable $e) {
             $log->update(['status' => 'failed', 'error' => $e->getMessage()]);
             Log::error('Legal2U email failed: '.$e->getMessage());
         }
+    }
+
+    private function shouldSkipEmailRecipient(string $email): bool
+    {
+        $email = strtolower(trim($email));
+
+        if (str_ends_with($email, '.test')) {
+            Log::info('Legal2U skipped non-routable test email recipient: '.$email);
+            return true;
+        }
+
+        $blocked = collect(explode(',', (string) env('LEGAL2U_EMAIL_SKIP_RECIPIENTS', '')))
+            ->map(fn ($item) => strtolower(trim($item)))
+            ->filter()
+            ->values()
+            ->all();
+
+        return in_array($email, $blocked, true);
+    }
+
+    private function sendViaSmtp(string $to, string $subject, string $html, array $options = []): void
+    {
+        Mail::send([], [], function ($message) use ($to, $subject, $html, $options) {
+            $message->to($to)->subject($subject)->html($html);
+
+            $from = env('MAIL_FROM_ADDRESS') ?: env('GOOGLE_GMAIL_FROM');
+            $fromName = env('MAIL_FROM_NAME') ?: 'Legal Department';
+            if ($from) {
+                $message->from($from, $fromName);
+            }
+
+            if ($replyTo = env('LEGAL2U_EMAIL_REPLY_TO')) {
+                $message->replyTo($replyTo);
+            }
+
+            foreach (($options['attachments'] ?? []) as $path) {
+                if (!$path || str_contains($path, '..')) continue;
+                if (!Storage::disk('public')->exists($path)) continue;
+                $message->attach(Storage::disk('public')->path($path), [
+                    'as' => basename($path),
+                ]);
+            }
+        });
+    }
+
+    private function sendViaGmailApi(string $to, string $subject, string $html, array $options = []): void
+    {
+        $accessToken = $this->gmailAccessToken();
+        $raw = $this->buildGmailRawMessage($to, $subject, $html, $options);
+
+        $response = Http::withToken($accessToken)
+            ->acceptJson()
+            ->post('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', [
+                'raw' => $raw,
+            ]);
+
+        if (!$response->successful()) {
+            throw new \RuntimeException('Gmail API send failed: '.$response->status().' '.$response->body());
+        }
+    }
+
+    private function gmailAccessToken(): string
+    {
+        $clientId = env('GOOGLE_CLIENT_ID');
+        $clientSecret = env('GOOGLE_CLIENT_SECRET');
+        $refreshToken = env('GOOGLE_GMAIL_REFRESH_TOKEN');
+
+        if (!$clientId || !$clientSecret || !$refreshToken) {
+            throw new \RuntimeException('Missing Gmail API credentials. Required: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_GMAIL_REFRESH_TOKEN.');
+        }
+
+        $response = Http::asForm()->post('https://oauth2.googleapis.com/token', [
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+            'refresh_token' => $refreshToken,
+            'grant_type' => 'refresh_token',
+        ]);
+
+        if (!$response->successful()) {
+            throw new \RuntimeException('Gmail API token refresh failed: '.$response->status().' '.$response->body());
+        }
+
+        $token = $response->json('access_token');
+        if (!$token) {
+            throw new \RuntimeException('Gmail API token refresh did not return access_token.');
+        }
+
+        return $token;
+    }
+
+    private function buildGmailRawMessage(string $to, string $subject, string $html, array $options = []): string
+    {
+        $from = env('GOOGLE_GMAIL_FROM') ?: env('MAIL_FROM_ADDRESS');
+        $fromName = env('MAIL_FROM_NAME') ?: 'Legal Department';
+        if (!$from) {
+            throw new \RuntimeException('Missing sender email. Set GOOGLE_GMAIL_FROM or MAIL_FROM_ADDRESS.');
+        }
+
+        $boundary = 'legal2u_'.bin2hex(random_bytes(12));
+        $encodedSubject = '=?UTF-8?B?'.base64_encode($subject).'?=';
+        $fromHeader = $this->mailboxHeader($from, $fromName);
+
+        $headers = [
+            'From: '.$fromHeader,
+            'To: '.$to,
+            'Subject: '.$encodedSubject,
+            'MIME-Version: 1.0',
+            'Content-Type: multipart/mixed; boundary="'.$boundary.'"',
+        ];
+
+        if ($replyTo = env('LEGAL2U_EMAIL_REPLY_TO')) {
+            $headers[] = 'Reply-To: '.$replyTo;
+        }
+
+        $message = implode("\r\n", $headers)."\r\n\r\n";
+        $message .= '--'.$boundary."\r\n";
+        $message .= "Content-Type: text/html; charset=UTF-8\r\n";
+        $message .= "Content-Transfer-Encoding: base64\r\n\r\n";
+        $message .= chunk_split(base64_encode($html), 76, "\r\n")."\r\n";
+
+        foreach (($options['attachments'] ?? []) as $path) {
+            if (!$path || str_contains($path, '..')) continue;
+            if (!Storage::disk('public')->exists($path)) continue;
+
+            $absolutePath = Storage::disk('public')->path($path);
+            $filename = basename($path);
+            $mime = mime_content_type($absolutePath) ?: 'application/octet-stream';
+            $content = file_get_contents($absolutePath);
+
+            $message .= '--'.$boundary."\r\n";
+            $message .= 'Content-Type: '.$mime.'; name="'.$this->escapeHeader($filename)."\"\r\n";
+            $message .= "Content-Transfer-Encoding: base64\r\n";
+            $message .= 'Content-Disposition: attachment; filename="'.$this->escapeHeader($filename)."\"\r\n\r\n";
+            $message .= chunk_split(base64_encode($content), 76, "\r\n")."\r\n";
+        }
+
+        $message .= '--'.$boundary."--";
+
+        return rtrim(strtr(base64_encode($message), '+/', '-_'), '=');
+    }
+
+    private function mailboxHeader(string $email, string $name): string
+    {
+        $encodedName = '=?UTF-8?B?'.base64_encode($name).'?=';
+        return $encodedName.' <'.$email.'>';
+    }
+
+    private function escapeHeader(string $value): string
+    {
+        return str_replace(['\\', '"', "\r", "\n"], ['\\\\', '\\"', '', ''], $value);
     }
 
     private function portalLoginUrl(string $role, LegalRequest $matter): string
@@ -270,37 +422,40 @@ class NotifyService
         $matterBlock = '';
 
         if ($matter) {
+            $audience = $options['audience'] ?? 'admin';
+            $statusForEmail = $audience === 'client' ? $matter->publicStatusGroup() : $matter->statusLabel();
+            $clientName = method_exists($matter, 'requesterName') ? $matter->requesterName() : (optional($matter->client)->name ?: '-');
             $matterBlock = '
-                <div style="background:#f8f4ec;border:1px solid #e9dfcf;border-radius:14px;padding:16px;margin:18px 0;">
-                    <div style="font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:#8a6a2f;font-weight:700;margin-bottom:8px;">Matter Summary</div>
-                    <div style="font-size:14px;color:#2b2522;line-height:1.7;">
+                <div style="background:#f7fbff;border:1px solid #d7dee9;border-radius:14px;padding:16px;margin:18px 0;">
+                    <div style="font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:#0b2444;font-weight:700;margin-bottom:8px;">Matter Summary</div>
+                    <div style="font-size:14px;color:#07111f;line-height:1.7;">
                         <strong>Matter ID:</strong> '.e($matter->matter_id).'<br>
                         <strong>Request Type:</strong> '.e($matter->typeLabel()).'<br>
-                        <strong>Status:</strong> '.e($matter->statusLabel()).'<br>
-                        <strong>Client:</strong> '.e(optional($matter->client)->name ?: '-').'<br>
+                        <strong>Status:</strong> '.e($statusForEmail).'<br>
+                        <strong>Client:</strong> '.e($clientName).'<br>
                         <strong>Deadline/Urgency:</strong> '.e($matter->deadline_urgency ?: '-').'
                     </div>
                 </div>';
         }
 
-        $buttonHtml = $buttonUrl ? '<p style="margin:26px 0 6px;"><a href="'.e($buttonUrl).'" style="background:#2b1f1f;color:#fff;text-decoration:none;border-radius:999px;padding:13px 22px;display:inline-block;font-weight:700;">'.e($buttonLabel).'</a></p>' : '';
+        $buttonHtml = $buttonUrl ? '<p style="margin:26px 0 6px;"><a href="'.e($buttonUrl).'" style="background:#071a33;color:#fff;text-decoration:none;border-radius:999px;padding:13px 22px;display:inline-block;font-weight:700;">'.e($buttonLabel).'</a></p>' : '';
 
-        return '<!doctype html><html><body style="margin:0;background:#f3efe7;font-family:Arial,Helvetica,sans-serif;color:#2b2522;">
+        return '<!doctype html><html><body style="margin:0;background:#eef3fa;font-family:Arial,Helvetica,sans-serif;color:#07111f;">
             <div style="max-width:720px;margin:0 auto;padding:28px 16px;">
-                <div style="background:#ffffff;border:1px solid #e5ddd1;border-radius:22px;overflow:hidden;box-shadow:0 18px 48px rgba(43,31,31,.08);">
-                    <div style="background:#2b1f1f;color:#fff;padding:22px 28px;">
-                        <div style="font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:#d6b36a;font-weight:700;">Legal2U</div>
+                <div style="background:#ffffff;border:1px solid #d7dee9;border-radius:22px;overflow:hidden;box-shadow:0 18px 48px rgba(7,17,31,.08);">
+                    <div style="background:#071a33;color:#fff;padding:22px 28px;">
+                        <div style="font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:#dce8f7;font-weight:700;">Legal2U</div>
                         <h1 style="margin:8px 0 0;font-size:22px;line-height:1.25;">'.e($subject).'</h1>
                     </div>
                     <div style="padding:26px 28px;">
-                        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.14em;color:#9b7a35;font-weight:800;margin-bottom:12px;">'.e($eventLabel).'</div>
-                        <div style="font-size:15px;line-height:1.7;color:#2b2522;">'.$body.'</div>
+                        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.14em;color:#0b2444;font-weight:800;margin-bottom:12px;">'.e($eventLabel).'</div>
+                        <div style="font-size:15px;line-height:1.7;color:#07111f;">'.$body.'</div>
                         '.$matterBlock.'
                         '.$buttonHtml.'
-                        <p style="font-size:12px;line-height:1.6;color:#7b7068;margin-top:22px;">This is an automated Legal2U notification. Please do not reply directly to this email. Use the Legal2U portal to update this matter.</p>
+                        <p style="font-size:12px;line-height:1.6;color:#5c6b7d;margin-top:22px;">This is an automated Legal2U notification. Please do not reply directly to this email. Use the Legal2U portal to update this matter.</p>
                     </div>
                 </div>
-                <p style="text-align:center;font-size:11px;color:#8c8177;margin-top:18px;">© '.date('Y').' Legal2U. Legal Department Workflow System.</p>
+                <p style="text-align:center;font-size:11px;color:#5c6b7d;margin-top:18px;">© '.date('Y').' Legal2U. Legal Department Workflow System.</p>
             </div>
         </body></html>';
     }

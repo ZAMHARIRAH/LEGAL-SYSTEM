@@ -9,17 +9,30 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        $adminEmail = env('LEGAL2U_ADMIN_EMAIL') ?: 'testmailsystem0@gmail.com';
+
         User::updateOrCreate(
-            ['email' => 'admin@legal2u.test'],
-            ['name' => 'Legal Admin', 'password' => Hash::make('password'), 'role' => 'admin', 'department' => 'Legal Department']
+            ['email' => $adminEmail],
+            [
+                'name' => 'Legal Admin',
+                'password' => Hash::make('Password123!'),
+                'role' => 'admin',
+                'department' => 'Legal Department',
+                'phone' => null,
+            ]
         );
 
         User::updateOrCreate(
-            ['email' => 'client@legal2u.test'],
-            ['name' => 'Demo Client', 'password' => Hash::make('password'), 'role' => 'client', 'department' => 'Business Department']
+            ['email' => 'ayamgorengsos93@gmail.com'],
+            [
+                'name' => 'Dummy Client Mail Test',
+                'password' => Hash::make('Password123!'),
+                'role' => 'client',
+                'department' => 'Business Department',
+                'phone' => null,
+            ]
         );
 
         // Public holidays are managed by admin under Settings > Public Holidays.
-
     }
 }

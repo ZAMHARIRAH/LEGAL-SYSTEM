@@ -10,6 +10,10 @@ class MatterService
 {
     public function generateMatterId(string $type = 'contract_agreement'): string
     {
+        if ($this->shouldUseTestMatterId()) {
+            return $this->generateTestMatterId();
+        }
+
         $year = now('Asia/Kuala_Lumpur')->format('Y');
         $prefix = match ($type) {
             'contract_agreement' => "LCISB/LEGAL/CA",
@@ -28,6 +32,42 @@ class MatterService
         }
 
         return $prefix.str_pad((string) $num, 4, '0', STR_PAD_LEFT).'/'.$year;
+    }
+
+    private function shouldUseTestMatterId(): bool
+    {
+        $dummyClientEmail = 'ayamgorengsos93@gmail.com';
+
+        $authUser = auth()->user();
+        $authEmail = strtolower((string) $authUser?->email);
+        if ($authUser?->role === 'client' && $authEmail === $dummyClientEmail) {
+            return true;
+        }
+
+        $clientId = request()->input('client_id');
+        if ($clientId) {
+            $client = \App\Models\User::whereKey($clientId)->first();
+            if ($client && $client->role === 'client' && strtolower((string) $client->email) === $dummyClientEmail) {
+                return true;
+            }
+        }
+
+        $pendingEmail = strtolower((string) request()->input('pending_client_email'));
+        return $pendingEmail === $dummyClientEmail;
+    }
+
+    private function generateTestMatterId(): string
+    {
+        $last = LegalRequest::where('matter_id', 'like', 'test%')
+            ->orderByDesc('id')
+            ->first();
+
+        $num = 1;
+        if ($last && preg_match('/^test(\d+)$/', $last->matter_id, $m)) {
+            $num = ((int) $m[1]) + 1;
+        }
+
+        return 'test'.$num;
     }
 
     public function startSla(LegalRequest $matter): void

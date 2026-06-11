@@ -28,10 +28,10 @@
   <div class="grid">
     <div class="box">
       <h2>{{ $matter->isDispute() ? 'Case Owner' : 'Client Details' }}</h2>
-      <div class="row"><div class="label">Name</div><div>{{ $matter->client->name }}</div></div>
-      <div class="row"><div class="label">Email</div><div>{{ $matter->client->email }}</div></div>
-      <div class="row"><div class="label">Department</div><div>{{ $matter->client->department ?: '-' }}</div></div>
-      <div class="row"><div class="label">Phone</div><div>{{ $matter->client->phone ?: '-' }}</div></div>
+      <div class="row"><div class="label">Name</div><div>{{ $matter->requesterName() }}</div></div>
+      <div class="row"><div class="label">Email</div><div>{{ $matter->requesterEmail() }}</div></div>
+      <div class="row"><div class="label">Department</div><div>{{ $matter->requesterDepartment() ?: '-' }}</div></div>
+      <div class="row"><div class="label">Phone</div><div>{{ $matter->client?->phone ?: '-' }}</div></div>
     </div>
     <div class="box">
       <h2>Request Details</h2>
@@ -76,7 +76,7 @@
       </div>
       <div class="box full attachment-summary">
         <h2>Duly Stamped Document Attachment</h2>
-        <p class="muted">This print report is paired with the duly stamped document uploaded by client. Open the attachment below and print/download it together with this report.</p>
+        <p class="muted"> </p>
         <table class="table"><thead><tr><th>File Name</th><th>Uploaded At</th><th>Open Attachment</th></tr></thead><tbody>
           @forelse($matter->dulyStamps->sortBy('created_at') as $duly)
             <tr><td>{{ $duly->original_name }}</td><td>{{ $duly->created_at->timezone('Asia/Kuala_Lumpur')->format('d/m/Y H:i') }}</td><td><a href="{{ $fileUrl($duly->path) }}" target="_blank">Open Duly Stamped Document</a></td></tr>

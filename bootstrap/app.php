@@ -12,6 +12,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withCommands([
         \App\Console\Commands\SendObligationReminders::class,
+        \App\Console\Commands\ArchiveContractAgreementReport::class,
+        \App\Console\Commands\ArchiveAdvisoryReport::class,
+        \App\Console\Commands\ArchiveDisputeReport::class,
     ])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([

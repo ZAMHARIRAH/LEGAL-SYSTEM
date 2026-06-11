@@ -1,17 +1,41 @@
 @extends('layouts.authenticated')
 @section('title',$matter->matter_id)
 @section('page_title',$matter->matter_id)
-@section('page_subtitle','Client request view. SLA is admin-only.')
+@section('page_subtitle',' ')
 @section('content')
 @php
   $fileUrl = function($path){ return route('legal.files.show', ['encoded' => rtrim(strtr(base64_encode($path), '+/', '-_'), '=')]); };
 @endphp
 <div class="grid-2">
   <div class="panel">
-    <div class="panel-header"><div><h3>Request Detail</h3><p>{{ $matter->typeLabel() }}</p></div>@include('partials.status',['matter'=>$matter])</div>
+    <div class="panel-header"><div><h3>Request Detail</h3><p>{{ $matter->typeLabel() }}</p></div>@include('partials.status',['matter'=>$matter,'showType'=>false])</div>
     <div class="panel-body">
       <p><strong>Description:</strong><br>{{ $matter->description }}</p>
-      @if($matter->isContract())<p class="mt"><strong>Clause Remark:</strong><br>{{ $matter->clause_remark ?: '-' }}</p>@endif
+      @if($matter->isContract())
+        <div class="detail-grid mt">
+          <p><strong>Client Name:</strong><br>{{ $matter->client->name }}</p>
+          <p><strong>For Department / Company:</strong><br>{{ $matter->department_company ?: '-' }}</p>
+          <p><strong>Reference ID (Optional):</strong><br>{{ $matter->reference_id ?: '-' }}</p>
+          <p><strong>Name of Agreement:</strong><br>{{ $matter->agreement_name ?: '-' }}</p>
+          <p><strong>Status:</strong><br>{{ $matter->publicStatusGroup() }}</p>
+          <p><strong>Urgency:</strong><br><span class="urgency-pill urgency-{{ strtolower($matter->deadline_urgency ?: 'normal') }}">{{ $matter->deadline_urgency ?: '-' }}</span></p>
+        </div>
+        <p class="mt"><strong>Clause Remark:</strong><br>{{ $matter->clause_remark ?: '-' }}</p>
+        @if($matter->contract_parties || $matter->date_of_agreement || $matter->expiry_date || $matter->contract_value || $matter->other_terms || $matter->relevant_custom_fields)
+          <div class="card pad-card mt">
+            <h3>Relevant Information</h3>
+            <p class="mt"><strong>Parties:</strong><br>{{ $matter->contract_parties ?: '-' }}</p>
+            <p class="mt"><strong>Date of Agreement:</strong><br>{{ optional($matter->date_of_agreement)->format('d/m/Y') ?: '-' }}</p>
+            <p class="mt"><strong>Expiry Date:</strong><br>{{ optional($matter->expiry_date)->format('d/m/Y') ?: '-' }}</p>
+            <p class="mt"><strong>Duration of Agreement:</strong><br>{{ $matter->agreement_duration ?: '-' }}</p>
+            <p class="mt"><strong>Value (RM):</strong><br>{{ $matter->contract_value !== null ? number_format((float)$matter->contract_value,2) : '-' }}</p>
+            <p class="mt"><strong>Other Terms and Conditions:</strong><br>{{ $matter->other_terms ?: '-' }}</p>
+            @foreach(($matter->relevant_custom_fields ?? []) as $field)<p class="mt"><strong>{{ $field['label'] ?? '-' }}:</strong><br>{{ $field['value'] ?? '-' }}</p>@endforeach
+            @if($matter->relevant_attachment_path)<p class="mt"><strong>Relevant Attachment:</strong><br><a class="file-link" target="_blank" href="{{ $fileUrl($matter->relevant_attachment_path) }}">{{ $matter->relevant_attachment_original_name }}</a></p>@endif
+          </div>
+        @endif
+        @if($matter->job_closed_remark)<p class="mt"><strong>Admin Remark:</strong><br>{{ $matter->job_closed_remark }}</p>@endif
+      @endif
       @if($matter->isAdvisory())
         <p class="mt"><strong>Category Issue:</strong><br>{{ $matter->advisoryCategoryLabel() }} @if($matter->advisory_category==='others' && $matter->advisory_other_category) - {{ $matter->advisory_other_category }} @endif</p>
         <p class="mt"><strong>Risk Level:</strong><br><span class="risk-badge risk-{{ $matter->risk_level ?: 'none' }}">{{ $matter->riskLevelLabel() }}</span></p>
@@ -26,6 +50,14 @@
     <div class="panel-header"><div><h3>Action Required</h3><p>Only current stage action will appear.</p></div></div>
     <div class="panel-body">
 
+      @if($matter->status === 'closed_by_admin')
+        <div class="card pad-card mb">
+          <h3>Completed</h3>
+          <p class="mt">This request is locked. No further action is allowed.</p>
+          <p class="mt"><strong>Admin Remark:</strong><br>{{ $matter->job_closed_remark ?: '-' }}</p>
+        </div>
+      @endif
+
       @if($matter->isAdvisory())
         <div class="card pad-card mb">
           <h3>Legal Advisory Update</h3>
@@ -37,7 +69,7 @@
         </div>
       @endif
 
-      @foreach($matter->infoRequests->where('status','pending') as $info)
+      @foreach($matter->status === 'closed_by_admin' ? collect() : $matter->infoRequests->where('status','pending') as $info)
       <form method="post" action="{{ route('client.requests.info.reply',[$matter,$info]) }}" enctype="multipart/form-data" class="card pad-card mb">
         @csrf
         <label>Admin Request</label>
@@ -49,7 +81,7 @@
       </form>
       @endforeach
 
-      @php $pendingDraft=$matter->finalDrafts->firstWhere('client_status','pending'); $approvedDraft=$matter->finalDrafts->firstWhere('client_status','approved'); @endphp
+      @php $pendingDraft=$matter->status === 'closed_by_admin' ? null : $matter->finalDrafts->firstWhere('client_status','pending'); $approvedDraft=$matter->finalDrafts->firstWhere('client_status','approved'); @endphp
       @if($pendingDraft)
       <div class="card pad-card mb">
         <h3>Final Draft Received</h3>
@@ -75,7 +107,7 @@
       </div>
       @endif
 
-      @if($matter->status==='faircopy_uploaded_waiting_duly_stamped')
+      @if($matter->status !== 'closed_by_admin' && $matter->status==='faircopy_uploaded_waiting_duly_stamped')
       <form method="post" action="{{ route('client.requests.duly.upload',$matter) }}" enctype="multipart/form-data" class="card pad-card">
         @csrf
         <h3>Faircopy Received</h3>
@@ -85,7 +117,7 @@
       </form>
       @endif
 
-      @if($matter->infoRequests->where('status','pending')->isEmpty() && !$pendingDraft && $matter->status!=='faircopy_uploaded_waiting_duly_stamped')
+      @if($matter->status !== 'closed_by_admin' && $matter->infoRequests->where('status','pending')->isEmpty() && !$pendingDraft && $matter->status!=='faircopy_uploaded_waiting_duly_stamped')
         <p class="muted">No action required from you right now.</p>
       @endif
     </div>

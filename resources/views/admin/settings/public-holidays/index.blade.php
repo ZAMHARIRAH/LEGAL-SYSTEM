@@ -1,6 +1,6 @@
 @extends('layouts.authenticated')
 @section('page_title','Public Holidays')
-@section('page_subtitle','Admin-managed holiday dates used to exclude days from Contract Agreement SLA calculation.')
+@section('page_subtitle',' ')
 
 @section('content')
 <div class="settings-grid">
@@ -8,7 +8,7 @@
     <div class="section-head">
       <div>
         <h3>Add Public Holiday</h3>
-        <p>Use this when Malaysia public holiday changes, or when an ad-hoc holiday is announced.</p>
+        <p> </p>
       </div>
     </div>
 
@@ -52,7 +52,7 @@
   <div class="section-head split-head">
     <div>
       <h3>Public Holiday List</h3>
-      <p>Filter by year and update dates without touching code.</p>
+      <p> </p>
     </div>
     <form method="get" action="{{ route('admin.settings.public-holidays.index') }}" class="inline-filter">
       <label>Year</label>

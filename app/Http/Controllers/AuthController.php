@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Models\LegalRequest;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -38,6 +39,16 @@ class AuthController extends Controller
             'department'=>'nullable|string|max:255','phone'=>'nullable|string|max:50'
         ]);
         $user = User::create(['name'=>$data['name'],'email'=>$data['email'],'password'=>Hash::make($data['password']),'role'=>'client','department'=>$data['department']??null,'phone'=>$data['phone']??null]);
+
+        LegalRequest::whereNull('client_id')
+            ->where('type', 'advisory')
+            ->whereRaw('LOWER(pending_client_email) = ?', [strtolower($user->email)])
+            ->update([
+                'client_id' => $user->id,
+                'pending_client_name' => $user->name,
+                'pending_client_department' => $user->department,
+            ]);
+
         Auth::login($user); return redirect()->route('client.dashboard')->with('success','Client account registered.');
     }
     private function isSafeRedirect(string $redirect): bool

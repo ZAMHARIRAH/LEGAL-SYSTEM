@@ -4,11 +4,14 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LegalFileController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Client\ClientDashboardController;
 use App\Http\Controllers\Client\ClientRequestController;
+use App\Http\Controllers\Client\ClientProfileController;
 use App\Http\Controllers\Admin\AdminDashboardController;
 use App\Http\Controllers\Admin\AdminMatterController;
 use App\Http\Controllers\Admin\PublicHolidayController;
+use App\Http\Controllers\Admin\AnnouncementController;
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
 
@@ -20,9 +23,12 @@ Route::get('/register', [AuthController::class, 'showRegister'])->name('register
 Route::post('/register', [AuthController::class, 'register'])->name('register.submit');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 Route::get('/legal-files/{encoded}', [LegalFileController::class, 'show'])->name('legal.files.show');
+Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
 
 Route::middleware('legal.role:client')->prefix('client')->name('client.')->group(function () {
     Route::get('/dashboard', [ClientDashboardController::class, 'index'])->name('dashboard');
+    Route::get('/profile', [ClientProfileController::class, 'edit'])->name('profile.edit');
+    Route::put('/profile', [ClientProfileController::class, 'update'])->name('profile.update');
     Route::get('/requests', [ClientRequestController::class, 'index'])->name('requests.index');
     Route::get('/requests/create', [ClientRequestController::class, 'create'])->name('requests.create');
     Route::post('/requests', [ClientRequestController::class, 'store'])->name('requests.store');
@@ -40,6 +46,11 @@ Route::middleware('legal.role:admin')->prefix('admin')->name('admin.')->group(fu
     Route::post('/matters/advisory', [AdminMatterController::class, 'storeAdvisory'])->name('matters.advisory.store');
     Route::get('/matters/dispute/create', [AdminMatterController::class, 'createDispute'])->name('matters.dispute.create');
     Route::post('/matters/dispute', [AdminMatterController::class, 'storeDispute'])->name('matters.dispute.store');
+    Route::get('/matters/dispute/report', [AdminMatterController::class, 'disputeReport'])->name('matters.dispute.report');
+    Route::get('/matters/contract/library', [AdminMatterController::class, 'contractLibrary'])->name('matters.contract.library');
+    Route::get('/matters/contract/report', [AdminMatterController::class, 'contractReport'])->name('matters.contract.report');
+    Route::get('/matters/advisory/report', [AdminMatterController::class, 'advisoryReport'])->name('matters.advisory.report');
+    Route::get('/matters/advisory/documents', [AdminMatterController::class, 'advisoryDocuments'])->name('matters.advisory.documents');
     Route::get('/matters/{legalRequest}', [AdminMatterController::class, 'show'])->name('matters.show');
     Route::get('/matters/{legalRequest}/print', [AdminMatterController::class, 'print'])->name('matters.print');
     Route::get('/matters/{legalRequest}/sla', [AdminMatterController::class, 'sla'])->name('matters.sla');
@@ -51,6 +62,7 @@ Route::middleware('legal.role:admin')->prefix('admin')->name('admin.')->group(fu
     Route::post('/matters/{legalRequest}/proceed-clause', [AdminMatterController::class, 'proceedClause'])->name('matters.clause.proceed');
     Route::post('/matters/{legalRequest}/internal/approve', [AdminMatterController::class, 'internalApprove'])->name('matters.internal.approve');
     Route::post('/matters/{legalRequest}/internal/reject', [AdminMatterController::class, 'internalReject'])->name('matters.internal.reject');
+    Route::post('/matters/{legalRequest}/contract/close-job', [AdminMatterController::class, 'closeContractJob'])->name('matters.contract.close-job');
     Route::post('/matters/{legalRequest}/final-draft', [AdminMatterController::class, 'uploadFinalDraft'])->name('matters.final.upload');
     Route::post('/matters/{legalRequest}/faircopy', [AdminMatterController::class, 'uploadFaircopy'])->name('matters.faircopy.upload');
     Route::post('/matters/{legalRequest}/complete-contract', [AdminMatterController::class, 'completeContract'])->name('matters.contract.complete');
@@ -58,12 +70,19 @@ Route::middleware('legal.role:admin')->prefix('admin')->name('admin.')->group(fu
     Route::post('/matters/{legalRequest}/advisory/category/edit', [AdminMatterController::class, 'unlockAdvisoryCategory'])->name('matters.advisory.category.edit');
     Route::post('/matters/{legalRequest}/advisory/consultation', [AdminMatterController::class, 'updateAdvisoryConsultation'])->name('matters.advisory.consultation');
     Route::post('/matters/{legalRequest}/advisory/final', [AdminMatterController::class, 'uploadAdvisoryFinal'])->name('matters.advisory.final');
+    Route::get('/matters/{legalRequest}/dispute/related/create', [AdminMatterController::class, 'createRelatedDispute'])->name('matters.dispute.related.create');
+    Route::post('/matters/{legalRequest}/dispute/related', [AdminMatterController::class, 'storeRelatedDispute'])->name('matters.dispute.related.store');
+    Route::put('/matters/dispute/logs/{disputeLog}', [AdminMatterController::class, 'updateDisputeLog'])->name('matters.dispute.logs.update');
     Route::post('/matters/{legalRequest}/dispute/court-update', [AdminMatterController::class, 'updateDisputeCourt'])->name('matters.dispute.court.update');
     Route::post('/matters/{legalRequest}/dispute/close', [AdminMatterController::class, 'closeDispute'])->name('matters.dispute.close');
     Route::post('/matters/{legalRequest}/dispute/limitation', [AdminMatterController::class, 'updateDisputeLimitation'])->name('matters.dispute.limitation');
     Route::post('/matters/{legalRequest}/dispute/response', [AdminMatterController::class, 'uploadDisputeResponse'])->name('matters.dispute.response');
     Route::get('/obligations', [AdminMatterController::class, 'obligations'])->name('obligations.index');
     Route::get('/email-logs', [AdminMatterController::class, 'emailLogs'])->name('email.logs');
+    Route::get('/settings/announcements', [AnnouncementController::class, 'index'])->name('settings.announcements.index');
+    Route::post('/settings/announcements', [AnnouncementController::class, 'store'])->name('settings.announcements.store');
+    Route::put('/settings/announcements/{announcement}', [AnnouncementController::class, 'update'])->name('settings.announcements.update');
+    Route::delete('/settings/announcements/{announcement}', [AnnouncementController::class, 'destroy'])->name('settings.announcements.destroy');
     Route::get('/settings/public-holidays', [PublicHolidayController::class, 'index'])->name('settings.public-holidays.index');
     Route::post('/settings/public-holidays', [PublicHolidayController::class, 'store'])->name('settings.public-holidays.store');
     Route::put('/settings/public-holidays/{publicHoliday}', [PublicHolidayController::class, 'update'])->name('settings.public-holidays.update');

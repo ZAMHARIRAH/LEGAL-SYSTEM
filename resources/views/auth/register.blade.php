@@ -3,9 +3,9 @@
 @section('auth_content')
 <div class="auth-page">
   <div class="auth-card register-card">
-    <a class="landing-logo center" href="{{ route('home') }}"><span class="brand-mark">§</span><span><strong>Legal2U</strong><small>Client Registration</small></span></a>
+    <a class="landing-logo center legal-logo-link auth-card-logo" href="{{ route('home') }}"><img src="{{ asset('assets/legal-department-logo.png') }}" alt="Legal Department" class="legal-logo-img auth-card-logo-img"><span><strong>Legal2U</strong><small>Client Registration</small></span></a>
     <h1>Register Client Account</h1>
-    <p>Create requester account to submit Contract Agreement, Legal Advisory or Dispute request.</p>
+    <p> </p>
     @if($errors->any())<div class="alert alert-error">@foreach($errors->all() as $e){{ $e }}<br>@endforeach</div>@endif
     <form method="post" action="{{ route('register.submit') }}">
       @csrf
